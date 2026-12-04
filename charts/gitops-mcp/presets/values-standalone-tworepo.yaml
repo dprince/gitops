@@ -1,0 +1,44 @@
+---
+# Preset for Standalone Bare Git with Two-Repository Proposal-Mirror Isolation:
+# - Bot has READ-ONLY access to repoURL (authoritative production GitOps repo).
+# - Bot pushes ONLY ai-proposed/* branches to proposalRepoURL.
+credentials:
+  forgeTokenFile: ""
+  sshKeyFile: /etc/gitops-mcp/credentials/ssh-privatekey
+
+secrets:
+  knownHosts:
+    enabled: true
+
+policy:
+  repositories:
+    prod-controlplane:
+      forge: standalone
+      repoURL: ssh://git@git.airgap.local/srv/git/rhoso-gitops.git
+      proposalRepoURL: ssh://git@git.airgap.local/srv/git/rhoso-gitops-proposals.git
+      apiURL: ""
+      owner: ""
+      name: ""
+      baseBranch: main
+      branchPrefix: ai-proposed/
+      maxOpenProposals: 3
+      requireSignedCommits: true
+      sshKnownHostsFile: /etc/gitops-mcp/ssh/known_hosts
+      authorName: openstack-gitops-mcp
+      authorEmail: gitops-mcp@airgap.local
+      argoApp: rhoso-prod-ctlplane-version
+      allowedPaths:
+        - clusters/prod/controlplane/**
+      editProfile:
+        allowedPaths:
+          - clusters/prod/controlplane/version/*.yaml
+        allowedGVKs:
+          - core.openstack.org/v1beta1/OpenStackVersion
+        allowedFieldPaths:
+          - /spec/targetVersion
+          - /metadata/annotations/*
+        deniedFieldPaths:
+          - /metadata/annotations/argocd.argoproj.io~1sync-options
+        allowFileCreation: false
+        allowFileDeletion: false
+        maxFiles: 2

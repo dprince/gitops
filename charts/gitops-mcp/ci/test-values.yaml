@@ -1,0 +1,34 @@
+---
+# Baseline overlay for CI (helm lint / template / unittest). The chart ships no
+# default policy.repositories (they must be configured per deployment), so CI
+# supplies a representative one here.
+policy:
+  repositories:
+    prod-controlplane:
+      forge: gitlab
+      repoURL: https://gitlab.example.com/rhoso/gitops-prod.git
+      apiURL: https://gitlab.example.com/api/v4
+      owner: rhoso
+      name: gitops-prod
+      baseBranch: main
+      branchPrefix: ai-proposed/
+      maxOpenProposals: 3
+      requireSignedCommits: true
+      authorName: openstack-gitops-mcp
+      authorEmail: gitops-mcp@example.com
+      argoApp: rhoso-prod-ctlplane-version
+      allowedPaths:
+        - clusters/prod/controlplane/**
+      editProfile:
+        allowedPaths:
+          - clusters/prod/controlplane/version/*.yaml
+        allowedGVKs:
+          - core.openstack.org/v1beta1/OpenStackVersion
+        allowedFieldPaths:
+          - /spec/targetVersion
+          - /metadata/annotations/*
+        deniedFieldPaths:
+          - /metadata/annotations/argocd.argoproj.io~1sync-options
+        allowFileCreation: false
+        allowFileDeletion: false
+        maxFiles: 2

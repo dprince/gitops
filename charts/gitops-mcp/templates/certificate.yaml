@@ -1,0 +1,143 @@
+{{- $fullname := include "gitops-mcp.fullname" . -}}
+{{- $useExternalIssuer := and .Values.tls.issuerRef .Values.tls.issuerRef.name -}}
+{{- $bootstrapCA := and (not $useExternalIssuer) .Values.tls.selfSignedCA .Values.tls.selfSignedCA.enabled -}}
+{{- if and (not $useExternalIssuer) (not $bootstrapCA) -}}
+{{- fail "tls.issuerRef.name must be set when tls.selfSignedCA.enabled is false" -}}
+{{- end -}}
+{{- if $bootstrapCA }}
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $fullname }}-selfsigned
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gitops-mcp.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $fullname }}-ca
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gitops-mcp.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  isCA: true
+  commonName: {{ $fullname }}-ca
+  secretName: {{ $fullname }}-ca
+  duration: {{ .Values.tls.selfSignedCA.caDuration | default "87600h" }}
+  renewBefore: {{ .Values.tls.selfSignedCA.caRenewBefore | default "720h" }}
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: {{ $fullname }}-selfsigned
+    kind: Issuer
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $fullname }}-ca
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gitops-mcp.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  ca:
+    secretName: {{ $fullname }}-ca
+{{- end }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $fullname }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gitops-mcp.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  secretName: {{ include "gitops-mcp.tlsSecretName" . }}
+  commonName: {{ printf "%s.%s.svc" $fullname .Release.Namespace }}
+  dnsNames:
+    - {{ $fullname }}
+    - {{ printf "%s.%s" $fullname .Release.Namespace }}
+    - {{ printf "%s.%s.svc" $fullname .Release.Namespace }}
+    - {{ printf "%s.%s.svc.cluster.local" $fullname .Release.Namespace }}
+  duration: {{ .Values.tls.duration | default "2160h" }}
+  renewBefore: {{ .Values.tls.renewBefore | default "360h" }}
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  usages:
+    - server auth
+    - digital signature
+    - key encipherment
+  issuerRef:
+    {{- if $useExternalIssuer }}
+    name: {{ .Values.tls.issuerRef.name }}
+    kind: {{ .Values.tls.issuerRef.kind | default "ClusterIssuer" }}
+    group: {{ .Values.tls.issuerRef.group | default "cert-manager.io" }}
+    {{- else }}
+    name: {{ $fullname }}-ca
+    kind: Issuer
+    group: cert-manager.io
+    {{- end }}
+{{- if and .Values.mtls.enabled .Values.mtls.selfSignedCA .Values.mtls.selfSignedCA.enabled }}
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $fullname }}-client-selfsigned
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gitops-mcp.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $fullname }}-client-ca
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gitops-mcp.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  isCA: true
+  commonName: {{ $fullname }}-client-ca
+  secretName: {{ include "gitops-mcp.mtlsClientCASecretName" . }}
+  duration: {{ .Values.mtls.selfSignedCA.caDuration | default "87600h" }}
+  renewBefore: {{ .Values.mtls.selfSignedCA.caRenewBefore | default "720h" }}
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: {{ $fullname }}-client-selfsigned
+    kind: Issuer
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $fullname }}-client-ca
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gitops-mcp.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  ca:
+    secretName: {{ include "gitops-mcp.mtlsClientCASecretName" . }}
+{{- end }}

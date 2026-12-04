@@ -1,0 +1,48 @@
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "gitops-mcp.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gitops-mcp.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "gitops-mcp.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Allow HTTPS MCP traffic ONLY from authorized OpenStackAssistant pods in the
+    # configured namespace (combined namespaceSelector + podSelector).
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.fromNamespace | quote }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicy.assistantPodLabels | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.port }}
+  egress:
+    # DNS resolution
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- if .Values.networkPolicy.egressPorts }}
+    # Git/Forge API, Kubernetes API server (TokenReview), and optional SSH transport.
+    # Destination is intentionally unrestricted: the forge endpoint is environment-
+    # specific and may be off-cluster. To tighten, add a `to:` ipBlock/namespaceSelector
+    # per environment once the forge and API server CIDRs are known.
+    - ports:
+        {{- range .Values.networkPolicy.egressPorts }}
+        - protocol: {{ .protocol | default "TCP" }}
+          port: {{ .port }}
+        {{- end }}
+    {{- end }}
+{{- end }}

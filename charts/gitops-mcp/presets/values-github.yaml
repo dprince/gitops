@@ -1,0 +1,40 @@
+---
+# Preset for GitHub using GitHub App installation tokens.
+# Usage: pass alongside your environment values file, e.g.:
+#   helm template gitops-mcp charts/gitops-mcp -f charts/gitops-mcp/presets/values-github.yaml
+credentials:
+  forgeTokenFile: ""
+  githubAppKeyFile: /etc/gitops-mcp/credentials/github-app.pem
+
+policy:
+  repositories:
+    prod-controlplane:
+      forge: github
+      repoURL: https://github.com/example-org/rhoso-gitops.git
+      apiURL: https://api.github.com
+      owner: example-org
+      name: rhoso-gitops
+      githubAppID: 123456
+      githubInstallationID: 78901234
+      baseBranch: main
+      branchPrefix: ai-proposed/
+      maxOpenProposals: 3
+      requireSignedCommits: true
+      authorName: openstack-gitops-mcp
+      authorEmail: gitops-mcp@example.org
+      argoApp: rhoso-prod-ctlplane-version
+      allowedPaths:
+        - clusters/prod/controlplane/**
+      editProfile:
+        allowedPaths:
+          - clusters/prod/controlplane/version/*.yaml
+        allowedGVKs:
+          - core.openstack.org/v1beta1/OpenStackVersion
+        allowedFieldPaths:
+          - /spec/targetVersion
+          - /metadata/annotations/*
+        deniedFieldPaths:
+          - /metadata/annotations/argocd.argoproj.io~1sync-options
+        allowFileCreation: false
+        allowFileDeletion: false
+        maxFiles: 2

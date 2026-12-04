@@ -43,9 +43,9 @@ Use additional `-f` files to layer environment-specific overrides; see
 | `applicationNamespace` | string | Namespace for rendered `Application` CRs. |
 | `destinationServer` | string | `spec.destination.server`. |
 
-Defaults: `openshift-gitops` and `https://kubernetes.default.svc`. This chart
-does not set `spec.destination.namespace`; only `destination.server` is set
-from `destinationServer`.
+Defaults: `openshift-gitops` and `https://kubernetes.default.svc`.
+`spec.destination.namespace` is only set
+per application via `destinationNamespace`.
 
 ## Per-application keys
 
@@ -64,6 +64,9 @@ to render that `Application`; set `enabled: false` to skip it.
 | `finalizers` | list | Argo `Application` finalizers (`metadata.finalizers`). |
 | `project` | string | Argo CD `AppProject`; default `default` if unset. |
 | `syncPolicy` | map | App `syncPolicy`. See [auto sync][argo-auto-sync]. |
+| `helm` | map | Map for `spec.source.helm` (Helm sources). [Docs][argo-helm]. |
+| `destinationNamespace` | string | `spec.destination.namespace`; unset if omitted. |
+| `ignoreDifferences` | list | `spec.ignoreDifferences` for the `Application`. |
 
 ### Adding a new application
 
@@ -438,6 +441,7 @@ product documentation for those topics.
 [argo-app-spec]: https://argo-cd.readthedocs.io/en/stable/operator-manual/application-specification/
 [argo-auto-sync]: https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/
 [argo-kustomize]: https://argo-cd.readthedocs.io/en/stable/user-guide/kustomize/
+[argo-helm]: https://argo-cd.readthedocs.io/en/stable/user-guide/helm/
 [rh-gitops-doc]: https://docs.redhat.com/en/documentation/red_hat_openshift_gitops/
 [ocp-helm]: https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/building_applications/working-with-helm-charts
 [secrets-components]: ../../components/secrets/README.md

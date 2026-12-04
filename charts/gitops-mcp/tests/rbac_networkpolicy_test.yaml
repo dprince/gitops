@@ -1,0 +1,87 @@
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/helm-unittest/helm-unittest/main/schema/helm-testsuite.json
+suite: gitops-mcp RBAC and NetworkPolicy
+values:
+  - ../ci/test-values.yaml
+templates:
+  - rbac.yaml
+  - networkpolicy.yaml
+tests:
+  - it: renders minimal TokenReview ClusterRole and ClusterRoleBinding
+    release:
+      name: gitops-mcp
+      namespace: rhoso-gitops
+    template: rbac.yaml
+    asserts:
+      - hasDocuments:
+          count: 2
+      - documentIndex: 0
+        isKind:
+          of: ClusterRole
+      - documentIndex: 0
+        equal:
+          path: metadata.name
+          value: openstack-gitops-mcp-tokenreview
+      - documentIndex: 0
+        equal:
+          path: rules[0].apiGroups[0]
+          value: authentication.k8s.io
+      - documentIndex: 0
+        equal:
+          path: rules[0].resources[0]
+          value: tokenreviews
+      - documentIndex: 0
+        equal:
+          path: rules[0].verbs[0]
+          value: create
+      - documentIndex: 1
+        isKind:
+          of: ClusterRoleBinding
+      - documentIndex: 1
+        equal:
+          path: subjects[0].kind
+          value: ServiceAccount
+      - documentIndex: 1
+        equal:
+          path: subjects[0].name
+          value: openstack-gitops-mcp
+      - documentIndex: 1
+        equal:
+          path: subjects[0].namespace
+          value: rhoso-gitops
+
+  - it: renders NetworkPolicy restricting ingress on 8443 to openstack assistant pods
+    release:
+      name: gitops-mcp
+      namespace: rhoso-gitops
+    template: networkpolicy.yaml
+    asserts:
+      - isKind:
+          of: NetworkPolicy
+      - equal:
+          path: metadata.name
+          value: openstack-gitops-mcp
+      - equal:
+          path: metadata.namespace
+          value: rhoso-gitops
+      - equal:
+          path: spec.ingress[0].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]
+          value: openstack
+      - equal:
+          path: spec.ingress[0].from[0].podSelector.matchLabels.service
+          value: openstackassistant
+      - equal:
+          path: spec.ingress[0].ports[0].port
+          value: 8443
+      - lengthEqual:
+          path: spec.ingress[0].from
+          count: 1
+
+  - it: omits NetworkPolicy when networkPolicy.enabled is false
+    template: networkpolicy.yaml
+    set:
+      networkPolicy:
+        enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

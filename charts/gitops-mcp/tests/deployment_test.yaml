@@ -1,0 +1,273 @@
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/helm-unittest/helm-unittest/main/schema/helm-testsuite.json
+suite: gitops-mcp deployment, service, and policy configmap
+values:
+  - ../ci/test-values.yaml
+templates:
+  - deployment.yaml
+  - service.yaml
+  - policy-configmap.yaml
+  - serviceaccount.yaml
+tests:
+  - it: renders hardened restricted-v2 Deployment with default values
+    release:
+      name: gitops-mcp
+      namespace: rhoso-gitops
+    template: deployment.yaml
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: metadata.name
+          value: openstack-gitops-mcp
+      - equal:
+          path: metadata.namespace
+          value: rhoso-gitops
+      - equal:
+          path: spec.replicas
+          value: 1
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: openstack-gitops-mcp
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: true
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.securityContext.seccompProfile.type
+          value: RuntimeDefault
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation
+          value: false
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.runAsNonRoot
+          value: true
+      - contains:
+          path: spec.template.spec.containers[0].securityContext.capabilities.drop
+          content: ALL
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /healthz
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.scheme
+          value: HTTPS
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /readyz
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.scheme
+          value: HTTPS
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --policy=/etc/gitops-mcp/policy/policy.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --listen=:8443
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --tls-cert=/etc/gitops-mcp/tls/tls.crt
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --tls-key=/etc/gitops-mcp/tls/tls.key
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --signing-key=/etc/gitops-mcp/signing/id_ed25519
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --tls-client-ca=/etc/gitops-mcp/mtls/ca.crt
+
+  - it: pins container image by digest when image.digest is set
+    template: deployment.yaml
+    set:
+      image:
+        repository: quay.io/openstack-k8s-operators/gitops-mcp
+        digest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+        tag: latest
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: quay.io/openstack-k8s-operators/gitops-mcp@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+
+  - it: supports replicas 0 admin kill-switch
+    template: deployment.yaml
+    set:
+      replicas: 0
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 0
+
+  - it: wires --tls-client-ca and mounts client CA volume when mtls.enabled is true
+    template: deployment.yaml
+    set:
+      mtls:
+        enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --tls-client-ca=/etc/gitops-mcp/mtls/ca.crt
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: mtls-client-ca
+            mountPath: /etc/gitops-mcp/mtls
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: mtls-client-ca
+            secret:
+              secretName: openstack-gitops-mcp-client-ca
+              defaultMode: 292
+
+  - it: mounts optional known-hosts and git-ca secrets when enabled
+    template: deployment.yaml
+    set:
+      secrets:
+        knownHosts:
+          enabled: true
+        gitCA:
+          enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: known-hosts
+            mountPath: /etc/gitops-mcp/ssh
+            readOnly: true
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: git-ca
+            mountPath: /etc/gitops-mcp/ca
+            readOnly: true
+
+  - it: renders ClusterIP Service named openstack-gitops-mcp on port 8443
+    release:
+      name: gitops-mcp
+      namespace: rhoso-gitops
+    template: service.yaml
+    asserts:
+      - isKind:
+          of: Service
+      - equal:
+          path: metadata.name
+          value: openstack-gitops-mcp
+      - equal:
+          path: metadata.namespace
+          value: rhoso-gitops
+      - equal:
+          path: spec.type
+          value: ClusterIP
+      - equal:
+          path: spec.ports[0].port
+          value: 8443
+      - equal:
+          path: spec.ports[0].targetPort
+          value: https
+
+  - it: renders ServiceAccount with automountServiceAccountToken true
+    release:
+      name: gitops-mcp
+      namespace: rhoso-gitops
+    template: serviceaccount.yaml
+    asserts:
+      - isKind:
+          of: ServiceAccount
+      - equal:
+          path: metadata.name
+          value: openstack-gitops-mcp
+      - equal:
+          path: automountServiceAccountToken
+          value: true
+
+  - it: renders policy.yaml ConfigMap from .Values.policy with TokenReview auth
+    release:
+      name: gitops-mcp
+      namespace: rhoso-gitops
+    template: policy-configmap.yaml
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: metadata.name
+          value: openstack-gitops-mcp-policy
+      - matchRegex:
+          path: data["policy.yaml"]
+          pattern: "tokenReviewAudience: openstack-gitops-mcp\\.rhoso-gitops"
+      - matchRegex:
+          path: data["policy.yaml"]
+          pattern: "system:serviceaccount:openstack:openstackassistant-upgrade"
+
+  - it: fails values schema when image.digest is malformed
+    template: deployment.yaml
+    set:
+      image:
+        digest: not-a-sha256
+    asserts:
+      - failedTemplate:
+          errorPattern: digest
+
+  - it: fails values schema when an overlay forge is unsupported
+    template: policy-configmap.yaml
+    set:
+      policy:
+        repositories:
+          prod-controlplane:
+            forge: svn
+    asserts:
+      - failedTemplate:
+          errorPattern: forge
+
+  - it: renders multi-repo overlays with editProfile into policy.yaml
+    release:
+      name: gitops-mcp
+      namespace: rhoso-gitops
+    template: policy-configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["policy.yaml"]
+          pattern: "repositories:\\n  prod-controlplane:"
+      - matchRegex:
+          path: data["policy.yaml"]
+          pattern: "editProfile:"
+      - notMatchRegex:
+          path: data["policy.yaml"]
+          pattern: "(?m)^(repository|environments):"
+
+  - it: fails values schema when no overlay repositories are configured
+    template: policy-configmap.yaml
+    set:
+      policy:
+        repositories: null
+    asserts:
+      - failedTemplate:
+          errorPattern: repositories
+
+  - it: fails values schema when an overlay is missing editProfile
+    template: policy-configmap.yaml
+    set:
+      policy:
+        repositories:
+          prod-controlplane:
+            editProfile: null
+    asserts:
+      - failedTemplate:
+          errorPattern: editProfile
+
+  - it: fails values schema when an overlay allowedPath escapes the repo
+    template: policy-configmap.yaml
+    set:
+      policy:
+        repositories:
+          prod-controlplane:
+            allowedPaths:
+              - ../etc/**
+    asserts:
+      - failedTemplate:
+          errorPattern: allowedPaths

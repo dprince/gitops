@@ -2,14 +2,14 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://github.com/openstack-k8s-operators/gitops/charts/rhoso-apps/values.schema.json",
   "title": "rhoso-apps Helm chart values",
-  "description": "Validated against templates/ and the documentation block in values.yaml.",
+  "description": "Validated against templates/ and the documentation block in values.yaml. Unknown top-level keys are allowed so the chart can be consumed by frameworks that inject their own values (for example Validated Patterns 'global', 'main', 'clusterGroup').",
   "type": "object",
   "required": [
     "applicationNamespace",
     "destinationServer",
     "applications"
   ],
-  "additionalProperties": false,
+  "additionalProperties": true,
   "properties": {
     "applicationNamespace": {
       "type": "string",
@@ -45,8 +45,7 @@
         "enabled",
         "repoURL",
         "path",
-        "targetRevision",
-        "syncOptions"
+        "targetRevision"
       ],
       "additionalProperties": false,
       "properties": {
@@ -95,6 +94,25 @@
           "type": "object",
           "description": "Optional Argo CD spec.source.kustomize overrides (see Argo CD Kustomize user guide).",
           "additionalProperties": true
+        },
+        "helm": {
+          "type": "object",
+          "description": "Optional Argo CD spec.source.helm overrides (for example releaseName, valueFiles, valuesObject). See the Argo CD Helm user guide.",
+          "additionalProperties": true
+        },
+        "destinationNamespace": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional spec.destination.namespace. Omit to leave the destination namespace unset.",
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        },
+        "ignoreDifferences": {
+          "type": "array",
+          "description": "Optional spec.ignoreDifferences. Each item follows the Argo CD ResourceIgnoreDifferences schema.",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
         },
         "finalizers": {
           "type": "array",

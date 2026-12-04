@@ -65,6 +65,45 @@ Pass dict with key "app" (per-application values map). Omitted if unset, non-map
 {{- end }}
 
 {{/*
+Optional spec.source.helm (Argo CD Helm overrides).
+Pass dict with key "app" (per-application values map). Omitted if unset, non-map, or empty map.
+*/}}
+{{- define "rhoso-apps.sourceHelm" -}}
+{{- $app := .app -}}
+{{- $h := $app.helm | default dict }}
+{{- if not (kindIs "map" $h) }}
+{{- $h = dict }}
+{{- end }}
+{{- if not (empty $h) }}
+    helm:
+{{ toYaml $h | nindent 6 }}
+{{- end }}
+{{- end }}
+
+{{/*
+Optional spec.destination.namespace for the Argo CD Application.
+Pass dict with key "app" (per-application values map). Omitted if unset or empty.
+*/}}
+{{- define "rhoso-apps.destinationNamespace" -}}
+{{- $app := .app -}}
+{{- if $app.destinationNamespace }}
+    namespace: {{ $app.destinationNamespace | quote }}
+{{- end }}
+{{- end }}
+
+{{/*
+Optional spec.ignoreDifferences for the Argo CD Application.
+Pass dict with key "app" (per-application values map). Omitted if unset or empty.
+*/}}
+{{- define "rhoso-apps.ignoreDifferences" -}}
+{{- $app := .app -}}
+{{- if $app.ignoreDifferences }}
+  ignoreDifferences:
+{{ toYaml $app.ignoreDifferences | indent 4 }}
+{{- end }}
+{{- end }}
+
+{{/*
 Build spec.syncPolicy; emit block or nothing.
 If syncPolicy is a non-empty map, it is the sole source (top-level syncOptions is ignored).
 If syncPolicy is absent or empty, top-level syncOptions is merged in as spec.syncPolicy.syncOptions.

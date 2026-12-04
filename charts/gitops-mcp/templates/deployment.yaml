@@ -1,0 +1,177 @@
+{{- $fullname := include "gitops-mcp.fullname" . -}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gitops-mcp.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      {{- include "gitops-mcp.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "gitops-mcp.labels" . | nindent 8 }}
+      annotations:
+        checksum/policy: {{ toYaml .Values.policy | sha256sum }}
+        {{- if and .Values.secrets.gitCA .Values.secrets.gitCA.enabled .Values.secrets.gitCA.bundle }}
+        checksum/git-ca: {{ .Values.secrets.gitCA.bundle | sha256sum }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ $fullname }}
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: server
+          image: {{ include "gitops-mcp.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --policy=/etc/gitops-mcp/policy/policy.yaml
+            - --listen=:{{ .Values.port }}
+            - --tls-cert=/etc/gitops-mcp/tls/tls.crt
+            - --tls-key=/etc/gitops-mcp/tls/tls.key
+            - --temp-dir=/tmp
+            {{- if .Values.secrets.signingKey.enabled }}
+            - --signing-key=/etc/gitops-mcp/signing/{{ .Values.secrets.signingKey.key | default "id_ed25519" }}
+            {{- end }}
+            {{- if .Values.mtls.enabled }}
+            - --tls-client-ca=/etc/gitops-mcp/mtls/{{ .Values.mtls.clientCAKey | default "ca.crt" }}
+            {{- end }}
+            {{- if and .Values.credentials .Values.credentials.forgeTokenFile }}
+            - --forge-token-file={{ .Values.credentials.forgeTokenFile }}
+            {{- end }}
+            {{- if and .Values.credentials .Values.credentials.gitTokenFile }}
+            - --git-token-file={{ .Values.credentials.gitTokenFile }}
+            {{- end }}
+            {{- if and .Values.credentials .Values.credentials.gitUsername }}
+            - --git-username={{ .Values.credentials.gitUsername }}
+            {{- end }}
+            {{- if and .Values.credentials .Values.credentials.sshKeyFile }}
+            - --ssh-key={{ .Values.credentials.sshKeyFile }}
+            {{- end }}
+            {{- if and .Values.credentials .Values.credentials.githubAppKeyFile }}
+            - --github-app-key-file={{ .Values.credentials.githubAppKeyFile }}
+            {{- end }}
+          ports:
+            - name: https
+              containerPort: {{ .Values.port }}
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: https
+              scheme: HTTPS
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: https
+              scheme: HTTPS
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - name: policy
+              mountPath: /etc/gitops-mcp/policy
+              readOnly: true
+            - name: tls
+              mountPath: /etc/gitops-mcp/tls
+              readOnly: true
+            {{- if .Values.secrets.signingKey.enabled }}
+            - name: signing-key
+              mountPath: /etc/gitops-mcp/signing
+              readOnly: true
+            {{- end }}
+            {{- if .Values.secrets.credentials.enabled }}
+            - name: credentials
+              mountPath: /etc/gitops-mcp/credentials
+              readOnly: true
+            {{- end }}
+            {{- if and .Values.secrets.knownHosts .Values.secrets.knownHosts.enabled }}
+            - name: known-hosts
+              mountPath: /etc/gitops-mcp/ssh
+              readOnly: true
+            {{- end }}
+            {{- if and .Values.secrets.gitCA .Values.secrets.gitCA.enabled }}
+            - name: git-ca
+              mountPath: /etc/gitops-mcp/ca
+              readOnly: true
+            {{- end }}
+            {{- if .Values.mtls.enabled }}
+            - name: mtls-client-ca
+              mountPath: /etc/gitops-mcp/mtls
+              readOnly: true
+            {{- end }}
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: policy
+          configMap:
+            name: {{ $fullname }}-policy
+            defaultMode: 0444
+        - name: tls
+          secret:
+            secretName: {{ include "gitops-mcp.tlsSecretName" . }}
+            defaultMode: 0400
+        {{- if .Values.secrets.signingKey.enabled }}
+        - name: signing-key
+          secret:
+            secretName: {{ include "gitops-mcp.signingKeySecretName" . }}
+            defaultMode: 0400
+        {{- end }}
+        {{- if .Values.secrets.credentials.enabled }}
+        - name: credentials
+          secret:
+            secretName: {{ include "gitops-mcp.credentialsSecretName" . }}
+            defaultMode: 0400
+            {{- if .Values.secrets.credentials.optional }}
+            optional: true
+            {{- end }}
+        {{- end }}
+        {{- if and .Values.secrets.knownHosts .Values.secrets.knownHosts.enabled }}
+        - name: known-hosts
+          secret:
+            secretName: {{ include "gitops-mcp.knownHostsSecretName" . }}
+            defaultMode: 0444
+        {{- end }}
+        {{- if and .Values.secrets.gitCA .Values.secrets.gitCA.enabled }}
+        - name: git-ca
+          {{- if .Values.secrets.gitCA.bundle }}
+          configMap:
+            name: {{ include "gitops-mcp.gitCASecretName" . }}
+            defaultMode: 0444
+          {{- else }}
+          secret:
+            secretName: {{ include "gitops-mcp.gitCASecretName" . }}
+            defaultMode: 0444
+          {{- end }}
+        {{- end }}
+        {{- if .Values.mtls.enabled }}
+        - name: mtls-client-ca
+          secret:
+            secretName: {{ include "gitops-mcp.mtlsClientCASecretName" . }}
+            defaultMode: 0444
+        {{- end }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi

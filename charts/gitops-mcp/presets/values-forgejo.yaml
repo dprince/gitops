@@ -1,0 +1,41 @@
+---
+# Preset for self-hosted Forgejo / Gitea with custom CA.
+credentials:
+  forgeTokenFile: /etc/gitops-mcp/credentials/forge-token
+  gitUsername: oauth2
+
+secrets:
+  gitCA:
+    enabled: true
+
+policy:
+  repositories:
+    prod-controlplane:
+      forge: forgejo
+      repoURL: https://forgejo.corp.local/rhoso/gitops-prod.git
+      apiURL: https://forgejo.corp.local/api/v1
+      owner: rhoso
+      name: gitops-prod
+      baseBranch: main
+      branchPrefix: ai-proposed/
+      maxOpenProposals: 3
+      requireSignedCommits: true
+      caBundleFile: /etc/gitops-mcp/ca/ca.crt
+      authorName: openstack-gitops-mcp
+      authorEmail: gitops-mcp@corp.local
+      argoApp: rhoso-prod-ctlplane-version
+      allowedPaths:
+        - clusters/prod/controlplane/**
+      editProfile:
+        allowedPaths:
+          - clusters/prod/controlplane/version/*.yaml
+        allowedGVKs:
+          - core.openstack.org/v1beta1/OpenStackVersion
+        allowedFieldPaths:
+          - /spec/targetVersion
+          - /metadata/annotations/*
+        deniedFieldPaths:
+          - /metadata/annotations/argocd.argoproj.io~1sync-options
+        allowFileCreation: false
+        allowFileDeletion: false
+        maxFiles: 2

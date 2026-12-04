@@ -1,0 +1,146 @@
+{{- if .Values.caReplication.enabled }}
+{{- $fullname := include "gitops-mcp.fullname" . -}}
+{{- $mode := .Values.caReplication.mode | default "eso" -}}
+{{- $targetNS := .Values.caReplication.targetNamespace -}}
+{{- $targetSecret := .Values.caReplication.targetSecretName -}}
+{{- $sourceSecret := default (include "gitops-mcp.tlsSecretName" .) .Values.caReplication.sourceSecretName -}}
+{{- $sourceKey := .Values.caReplication.sourceKey | default "ca.crt" -}}
+
+{{- if eq $mode "eso" }}
+---
+# Dedicated reader ServiceAccount in the assistant namespace used exclusively by
+# External Secrets Operator to copy ONLY the public serving CA certificate (ca.crt)
+# from the release namespace into the assistant namespace as {{ $targetSecret }}.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $targetSecret }}-reader
+  namespace: {{ $targetNS }}
+  labels:
+    {{- include "gitops-mcp.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $targetSecret }}-reader
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gitops-mcp.labels" . | nindent 4 }}
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    resourceNames:
+      - {{ $sourceSecret }}
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $targetSecret }}-reader
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gitops-mcp.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $targetSecret }}-reader
+subjects:
+  - kind: ServiceAccount
+    name: {{ $targetSecret }}-reader
+    namespace: {{ $targetNS }}
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: {{ $targetSecret }}-source
+  namespace: {{ $targetNS }}
+  labels:
+    {{- include "gitops-mcp.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: {{ .Release.Namespace }}
+      server:
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+      auth:
+        serviceAccount:
+          name: {{ $targetSecret }}-reader
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ $targetSecret }}
+  namespace: {{ $targetNS }}
+  labels:
+    {{- include "gitops-mcp.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  refreshInterval: {{ .Values.caReplication.refreshInterval | default "1h" }}
+  secretStoreRef:
+    name: {{ $targetSecret }}-source
+    kind: SecretStore
+  target:
+    name: {{ $targetSecret }}
+    creationPolicy: Owner
+  data:
+    - secretKey: ca.crt
+      remoteRef:
+        key: {{ $sourceSecret }}
+        property: {{ $sourceKey }}
+{{- else if eq $mode "eso-store" }}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ $targetSecret }}
+  namespace: {{ $targetNS }}
+  labels:
+    {{- include "gitops-mcp.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  refreshInterval: {{ .Values.caReplication.refreshInterval | default "1h" }}
+  secretStoreRef:
+    name: {{ .Values.caReplication.esoStore.secretStoreRef.name }}
+    kind: {{ .Values.caReplication.esoStore.secretStoreRef.kind }}
+  target:
+    name: {{ $targetSecret }}
+    creationPolicy: Owner
+  data:
+    - secretKey: ca.crt
+      remoteRef:
+        key: {{ required "caReplication.esoStore.remoteKey is required for eso-store mode" .Values.caReplication.esoStore.remoteKey }}
+        property: {{ .Values.caReplication.esoStore.remoteProperty | default "ca.crt" }}
+{{- else if eq $mode "trust-manager" }}
+---
+apiVersion: trust.cert-manager.io/v1alpha1
+kind: Bundle
+metadata:
+  name: {{ $targetSecret }}
+  labels:
+    {{- include "gitops-mcp.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  sources:
+    - secret:
+        name: {{ $sourceSecret }}
+        key: {{ $sourceKey }}
+  target:
+    secret:
+      key: ca.crt
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ $targetNS | quote }}
+{{- end }}
+{{- end }}

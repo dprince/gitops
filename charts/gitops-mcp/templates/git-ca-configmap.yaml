@@ -1,0 +1,13 @@
+{{- if and .Values.secrets.gitCA .Values.secrets.gitCA.enabled .Values.secrets.gitCA.bundle }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "gitops-mcp.gitCASecretName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gitops-mcp.labels" . | nindent 4 }}
+data:
+  {{ .Values.secrets.gitCA.key | default "ca.crt" }}: |
+    {{- .Values.secrets.gitCA.bundle | nindent 4 }}
+{{- end }}

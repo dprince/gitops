@@ -1,0 +1,227 @@
+---
+# Parameter documentation: charts/gitops-mcp/README.md
+#
+# Cross-system contract with OpenStackAssistant (in the `openstack` namespace):
+#   - Endpoint URL:   https://openstack-gitops-mcp.<release-namespace>.svc:<port>/mcp
+#   - Audience:       policy.auth.tokenReviewAudience (must match mcpServers[].audience)
+#   - Allowed SA:     policy.auth.allowedServiceAccounts (system:serviceaccount:openstack:openstackassistant-<name>)
+#   - Serving CA:     caReplication.targetSecretName (must match mcpServers[].caBundleSecretName, key: ca.crt)
+
+# Override the default resource prefix (defaults to "openstack-gitops-mcp").
+nameOverride: ""
+fullnameOverride: ""
+
+# Number of gitops-mcp server replicas.
+# Set replicas: 0 as an administrative kill-switch for all AI GitOps proposals
+# without affecting the RHOSO control plane.
+replicas: 1
+
+image:
+  repository: quay.io/openstack-k8s-operators/gitops-mcp
+  # Pin by digest in production (takes precedence over tag when non-empty),
+  # e.g.: digest: sha256:<64-hex-chars>
+  digest: ""
+  tag: latest
+  pullPolicy: IfNotPresent
+
+# HTTPS listening port for the MCP server and ClusterIP Service.
+port: 8443
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+# Serving TLS certificate managed by cert-manager.
+tls:
+  # Name of the Secret that receives tls.crt, tls.key, and ca.crt.
+  # Defaults to <fullname>-tls (openstack-gitops-mcp-tls).
+  secretName: ""
+  duration: 2160h    # 90d
+  renewBefore: 360h  # 15d
+  # Bootstrap a self-signed namespace-scoped CA Issuer inside this namespace.
+  # Set selfSignedCA.enabled: false and configure issuerRef to use an existing
+  # cluster PKI Issuer or ClusterIssuer instead.
+  selfSignedCA:
+    enabled: true
+    caDuration: 87600h   # 10y
+    caRenewBefore: 720h  # 30d
+  # External cert-manager issuerRef (used when selfSignedCA.enabled is false, or
+  # whenever issuerRef.name is explicitly set).
+  issuerRef:
+    name: ""
+    kind: ClusterIssuer
+    group: cert-manager.io
+
+# Optional mutual TLS (mTLS) client certificate verification (--tls-client-ca).
+# Bearer TokenReview auth remains active; mTLS is an opt-in defense-in-depth layer.
+mtls:
+  enabled: false
+  # Secret containing the client CA bundle (defaults to <fullname>-client-ca).
+  clientCASecretName: ""
+  clientCAKey: ca.crt
+  # When true and mtls.enabled is true, bootstrap a self-signed client CA Issuer
+  # for minting OpenStackAssistant client certificates.
+  selfSignedCA:
+    enabled: true
+    caDuration: 87600h
+    caRenewBefore: 720h
+
+# Replicate the serving CA certificate (key: ca.crt) into the OpenStackAssistant
+# namespace so the mcp-auth-proxy sidecar can verify the server certificate.
+# targetSecretName MUST equal OpenStackAssistant spec.mcpServers[].caBundleSecretName.
+caReplication:
+  enabled: true
+  # Replication mechanism:
+  # - "eso":           ESO SecretStore (Kubernetes provider) + ExternalSecret in targetNamespace
+  # - "eso-store":     ESO ExternalSecret in targetNamespace referencing an existing SecretStore/ClusterSecretStore
+  # - "trust-manager": cert-manager trust-manager Bundle targeting targetNamespace
+  mode: eso
+  targetNamespace: openstack
+  targetSecretName: gitops-mcp-ca
+  # Source Secret in this namespace (defaults to <fullname>-tls).
+  sourceSecretName: ""
+  sourceKey: ca.crt
+  refreshInterval: 1h
+  # Used only when mode == "eso-store".
+  esoStore:
+    secretStoreRef:
+      name: vault-backend
+      kind: SecretStore
+    remoteKey: rhoso-gitops/gitops-mcp/serving-ca
+    remoteProperty: ca.crt
+
+# Restrict ingress to :8443 exclusively to OpenStackAssistant pods in the
+# openstack namespace (combined namespaceSelector + podSelector).
+networkPolicy:
+  enabled: true
+  fromNamespace: openstack
+  assistantPodLabels:
+    service: openstackassistant
+  egressPorts:
+    - port: 443
+      protocol: TCP
+    - port: 6443
+      protocol: TCP
+    - port: 22
+      protocol: TCP
+
+# Credential CLI flags passed to openstack-gitops-mcp referencing mounted Secret files.
+# Leave any unused path empty so the corresponding CLI flag is omitted.
+credentials:
+  forgeTokenFile: /etc/gitops-mcp/credentials/forge-token
+  gitTokenFile: ""
+  gitUsername: oauth2
+  sshKeyFile: ""
+  githubAppKeyFile: ""
+
+# Secret materialization for signing key, forge credentials, optional SSH known_hosts,
+# and optional custom Git/Forge CA bundle. All secrets remain strictly inside the
+# release namespace (never in the openstack namespace).
+secrets:
+  # Backend for materializing Kubernetes Secrets in this namespace:
+  # - "eso":  render ExternalSecret (external-secrets.io/v1) CRs
+  # - "vso":  render VaultStaticSecret (secrets.hashicorp.com/v1beta1) CRs
+  # - "none": secrets are provided out-of-band (e.g. pre-created Secrets)
+  backend: eso
+  refreshInterval: 1h
+  eso:
+    secretStoreRef:
+      name: vault-backend
+      kind: SecretStore
+  vso:
+    mount: apps
+    type: kv-v2
+    vaultAuthRef: vaultauth-rhos-gitops
+    overwrite: false
+
+  # Ed25519 SSH signing key for Git commits (mounted at /etc/gitops-mcp/signing/<key>).
+  signingKey:
+    enabled: true
+    secretName: ""  # defaults to <fullname>-signing-key (openstack-gitops-mcp-signing-key)
+    key: id_ed25519
+    remotePath: rhoso-gitops/gitops-mcp/signing-key
+    data: []
+
+  # Forge API / Git credentials (mounted at /etc/gitops-mcp/credentials/).
+  credentials:
+    enabled: true
+    secretName: ""  # defaults to <fullname>-credentials (openstack-gitops-mcp-credentials)
+    optional: false
+    remotePath: rhoso-gitops/gitops-mcp/credentials
+    data: []
+
+  # Optional pinned SSH known_hosts file (mounted at /etc/gitops-mcp/ssh/<key>).
+  knownHosts:
+    enabled: false
+    secretName: ""  # defaults to <fullname>-known-hosts (openstack-gitops-mcp-known-hosts)
+    key: known_hosts
+    remotePath: rhoso-gitops/gitops-mcp/known-hosts
+    data: []
+
+  # Optional custom HTTPS CA bundle for Git / Forge API (mounted at /etc/gitops-mcp/ca/<key>).
+  gitCA:
+    enabled: false
+    secretName: ""  # defaults to <fullname>-git-ca (openstack-gitops-mcp-git-ca)
+    key: ca.crt
+    # Optional inline PEM CA bundle. When non-empty, renders a ConfigMap
+    # (<fullname>-git-ca) mounted at /etc/gitops-mcp/ca/<key> instead of an external Secret.
+    bundle: ""
+    remotePath: rhoso-gitops/gitops-mcp/git-ca
+    data: []
+
+# Administrator-owned policy.yaml rendered into the policy ConfigMap and parsed
+# strictly by openstack-gitops-mcp (unknown fields fail closed). Single source of
+# truth for overlay repositories, TokenReview auth, and rate/diff limits.
+# See presets/ for forge-specific overlay examples.
+policy:
+  # GitOps overlay repositories, keyed by overlay id ([A-Za-z0-9_-]+). Each
+  # overlay is an independently checked-out / patched slice of a GitOps repo.
+  # No overlays are shipped by default (Helm deep-merges maps, so defaults would
+  # leak into every deployment); at least one MUST be configured, e.g.:
+  #
+  #   repositories:
+  #     prod-controlplane:
+  #       forge: gitlab                      # github | gitlab | forgejo | bitbucket | gerrit | standalone
+  #       repoURL: https://gitlab.example.com/rhoso/gitops-prod.git
+  #       apiURL: https://gitlab.example.com/api/v4
+  #       owner: rhoso
+  #       name: gitops-prod
+  #       baseBranch: main
+  #       branchPrefix: ai-proposed/
+  #       maxOpenProposals: 3
+  #       requireSignedCommits: true
+  #       authorName: openstack-gitops-mcp
+  #       authorEmail: gitops-mcp@example.com
+  #       argoApp: rhoso-prod-ctlplane-version   # optional Argo CD Application hint
+  #       allowedPaths:                          # read scope (checkout snapshot)
+  #         - clusters/prod/controlplane/**
+  #       editProfile:                           # write scope (Semantic Diff Gate)
+  #         allowedPaths:
+  #           - clusters/prod/controlplane/version/*.yaml
+  #         allowedGVKs:
+  #           - core.openstack.org/v1beta1/OpenStackVersion
+  #         allowedFieldPaths:
+  #           - /spec/targetVersion
+  #           - /metadata/annotations/*
+  #         deniedFieldPaths:
+  #           - /metadata/annotations/argocd.argoproj.io~1sync-options
+  #         allowFileCreation: false
+  #         allowFileDeletion: false
+  #         maxFiles: 2
+  repositories: {}
+
+  auth:
+    # MUST equal OpenStackAssistant spec.mcpServers[].audience verbatim.
+    tokenReviewAudience: openstack-gitops-mcp.rhoso-gitops
+    allowedServiceAccounts:
+      - system:serviceaccount:openstack:openstackassistant-upgrade
+
+  limits:
+    maxDiffBytes: 8192
+    maxRationaleChars: 2000
+    maxArchiveBytes: 1048576
+    requestsPerMinutePerSA: 10

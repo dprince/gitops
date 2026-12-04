@@ -1,0 +1,570 @@
+{
+	"$schema": "https://json-schema.org/draft/2019-09/schema",
+	"$id": "https://github.com/openstack-k8s-operators/gitops/charts/gitops-mcp/values.schema.json",
+	"title": "gitops-mcp Helm chart values",
+	"description": "Validated against templates/ and the openstack-gitops-mcp policy.yaml contract.",
+	"type": "object",
+	"required": ["image", "replicas", "port", "tls", "mtls", "networkPolicy", "secrets", "caReplication", "policy"],
+	"additionalProperties": true,
+	"properties": {
+		"nameOverride": {
+			"type": "string",
+			"description": "Optional chart name override."
+		},
+		"fullnameOverride": {
+			"type": "string",
+			"description": "Optional full resource name override (defaults to openstack-gitops-mcp)."
+		},
+		"replicas": {
+			"type": "integer",
+			"minimum": 0,
+			"description": "Number of server replicas (0 acts as an admin kill-switch for all AI proposals)."
+		},
+		"port": {
+			"type": "integer",
+			"minimum": 1,
+			"maximum": 65535,
+			"description": "HTTPS listen port and Service port."
+		},
+		"image": {
+			"type": "object",
+			"required": ["repository", "pullPolicy"],
+			"additionalProperties": false,
+			"properties": {
+				"repository": {
+					"type": "string",
+					"minLength": 1,
+					"description": "Container image repository."
+				},
+				"digest": {
+					"type": "string",
+					"pattern": "^(|sha256:[0-9a-f]{64})$",
+					"description": "Optional SHA-256 image digest (takes precedence over tag when set)."
+				},
+				"tag": {
+					"type": "string",
+					"description": "Container image tag (used when digest is empty)."
+				},
+				"pullPolicy": {
+					"type": "string",
+					"enum": ["Always", "IfNotPresent", "Never"]
+				}
+			}
+		},
+		"resources": {
+			"type": "object",
+			"description": "Container CPU/memory requests and limits.",
+			"additionalProperties": true
+		},
+		"tls": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"secretName": {
+					"type": "string"
+				},
+				"duration": {
+					"type": "string",
+					"minLength": 1
+				},
+				"renewBefore": {
+					"type": "string",
+					"minLength": 1
+				},
+				"selfSignedCA": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {
+						"enabled": {
+							"type": "boolean"
+						},
+						"caDuration": {
+							"type": "string",
+							"minLength": 1
+						},
+						"caRenewBefore": {
+							"type": "string",
+							"minLength": 1
+						}
+					}
+				},
+				"issuerRef": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {
+						"name": {
+							"type": "string"
+						},
+						"kind": {
+							"type": "string",
+							"enum": ["Issuer", "ClusterIssuer"]
+						},
+						"group": {
+							"type": "string"
+						}
+					}
+				}
+			}
+		},
+		"mtls": {
+			"type": "object",
+			"required": ["enabled"],
+			"additionalProperties": false,
+			"properties": {
+				"enabled": {
+					"type": "boolean"
+				},
+				"clientCASecretName": {
+					"type": "string"
+				},
+				"clientCAKey": {
+					"type": "string",
+					"minLength": 1
+				},
+				"selfSignedCA": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {
+						"enabled": {
+							"type": "boolean"
+						},
+						"caDuration": {
+							"type": "string",
+							"minLength": 1
+						},
+						"caRenewBefore": {
+							"type": "string",
+							"minLength": 1
+						}
+					}
+				}
+			}
+		},
+		"caReplication": {
+			"type": "object",
+			"required": ["enabled", "mode", "targetNamespace", "targetSecretName"],
+			"additionalProperties": false,
+			"properties": {
+				"enabled": {
+					"type": "boolean"
+				},
+				"mode": {
+					"type": "string",
+					"enum": ["eso", "eso-store", "trust-manager"]
+				},
+				"targetNamespace": {
+					"type": "string",
+					"minLength": 1,
+					"pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+				},
+				"targetSecretName": {
+					"type": "string",
+					"minLength": 1,
+					"pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+				},
+				"sourceSecretName": {
+					"type": "string"
+				},
+				"sourceKey": {
+					"type": "string",
+					"minLength": 1
+				},
+				"refreshInterval": {
+					"type": "string",
+					"minLength": 1
+				},
+				"esoStore": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {
+						"secretStoreRef": {
+							"$ref": "#/$defs/secretStoreRef"
+						},
+						"remoteKey": {
+							"type": "string"
+						},
+						"remoteProperty": {
+							"type": "string"
+						}
+					}
+				}
+			}
+		},
+		"networkPolicy": {
+			"type": "object",
+			"required": ["enabled", "fromNamespace", "assistantPodLabels"],
+			"additionalProperties": false,
+			"properties": {
+				"enabled": {
+					"type": "boolean"
+				},
+				"fromNamespace": {
+					"type": "string",
+					"minLength": 1,
+					"pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+				},
+				"assistantPodLabels": {
+					"type": "object",
+					"minProperties": 1,
+					"additionalProperties": {
+						"type": "string",
+						"minLength": 1
+					}
+				},
+				"egressPorts": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"required": ["port"],
+						"additionalProperties": false,
+						"properties": {
+							"port": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 65535
+							},
+							"protocol": {
+								"type": "string",
+								"enum": ["TCP", "UDP", "SCTP"]
+							}
+						}
+					}
+				}
+			}
+		},
+		"credentials": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"forgeTokenFile": {
+					"type": "string"
+				},
+				"gitTokenFile": {
+					"type": "string"
+				},
+				"gitUsername": {
+					"type": "string"
+				},
+				"sshKeyFile": {
+					"type": "string"
+				},
+				"githubAppKeyFile": {
+					"type": "string"
+				}
+			}
+		},
+		"secrets": {
+			"type": "object",
+			"required": ["backend", "signingKey", "credentials"],
+			"additionalProperties": false,
+			"properties": {
+				"backend": {
+					"type": "string",
+					"enum": ["eso", "vso", "none"]
+				},
+				"refreshInterval": {
+					"type": "string",
+					"minLength": 1
+				},
+				"eso": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {
+						"secretStoreRef": {
+							"$ref": "#/$defs/secretStoreRef"
+						}
+					}
+				},
+				"vso": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {
+						"mount": {
+							"type": "string",
+							"minLength": 1
+						},
+						"type": {
+							"type": "string",
+							"enum": ["kv-v1", "kv-v2"]
+						},
+						"vaultAuthRef": {
+							"type": "string",
+							"minLength": 1
+						},
+						"overwrite": {
+							"type": "boolean"
+						}
+					}
+				},
+				"signingKey": {
+					"$ref": "#/$defs/managedSecret"
+				},
+				"credentials": {
+					"$ref": "#/$defs/managedSecret"
+				},
+				"knownHosts": {
+					"$ref": "#/$defs/managedSecret"
+				},
+				"gitCA": {
+					"$ref": "#/$defs/managedSecret"
+				}
+			}
+		},
+		"policy": {
+			"type": "object",
+			"required": ["repositories", "auth"],
+			"additionalProperties": false,
+			"properties": {
+				"repositories": {
+					"type": "object",
+					"description": "GitOps overlay repositories keyed by overlay id. No defaults are shipped: at least one overlay must be configured.",
+					"minProperties": 1,
+					"propertyNames": {
+						"pattern": "^[A-Za-z0-9_-]+$"
+					},
+					"additionalProperties": {
+						"$ref": "#/$defs/repositoryOverlay"
+					}
+				},
+				"auth": {
+					"type": "object",
+					"required": ["tokenReviewAudience", "allowedServiceAccounts"],
+					"additionalProperties": false,
+					"properties": {
+						"tokenReviewAudience": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 253,
+							"pattern": "^[^\\s]+$"
+						},
+						"allowedServiceAccounts": {
+							"type": "array",
+							"minItems": 1,
+							"items": {
+								"type": "string",
+								"pattern": "^system:serviceaccount:[a-z0-9]([-a-z0-9]*[a-z0-9])?:[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+							}
+						}
+					}
+				},
+				"limits": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {
+						"maxDiffBytes": {
+							"type": "integer",
+							"minimum": 1
+						},
+						"maxRationaleChars": {
+							"type": "integer",
+							"minimum": 1
+						},
+						"maxArchiveBytes": {
+							"type": "integer",
+							"minimum": 1
+						},
+						"requestsPerMinutePerSA": {
+							"type": "integer",
+							"minimum": 1
+						}
+					}
+				}
+			}
+		}
+	},
+	"$defs": {
+		"secretStoreRef": {
+			"type": "object",
+			"required": ["name", "kind"],
+			"additionalProperties": false,
+			"properties": {
+				"name": {
+					"type": "string",
+					"minLength": 1
+				},
+				"kind": {
+					"type": "string",
+					"enum": ["SecretStore", "ClusterSecretStore"]
+				}
+			}
+		},
+		"managedSecret": {
+			"type": "object",
+			"required": ["enabled"],
+			"additionalProperties": false,
+			"properties": {
+				"enabled": {
+					"type": "boolean"
+				},
+				"secretName": {
+					"type": "string"
+				},
+				"key": {
+					"type": "string"
+				},
+				"bundle": {
+					"type": "string",
+					"description": "Optional inline PEM CA bundle rendered into a ConfigMap when set."
+				},
+				"optional": {
+					"type": "boolean"
+				},
+				"remotePath": {
+					"type": "string"
+				},
+				"data": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"additionalProperties": true
+					}
+				}
+			}
+		},
+		"repositoryOverlay": {
+			"type": "object",
+			"required": ["forge", "repoURL", "allowedPaths", "editProfile"],
+			"additionalProperties": false,
+			"properties": {
+				"forge": {
+					"type": "string",
+					"enum": ["github", "gitlab", "forgejo", "bitbucket", "gerrit", "standalone"]
+				},
+				"repoURL": {
+					"type": "string",
+					"minLength": 1
+				},
+				"proposalRepoURL": {
+					"type": "string"
+				},
+				"apiURL": {
+					"type": "string"
+				},
+				"owner": {
+					"type": "string"
+				},
+				"name": {
+					"type": "string"
+				},
+				"gitlabProjectID": {
+					"type": "string"
+				},
+				"githubAppID": {
+					"type": "integer",
+					"minimum": 0
+				},
+				"githubInstallationID": {
+					"type": "integer",
+					"minimum": 0
+				},
+				"baseBranch": {
+					"type": "string",
+					"minLength": 1
+				},
+				"branchPrefix": {
+					"type": "string",
+					"pattern": "^[^/].*/$"
+				},
+				"maxOpenProposals": {
+					"type": "integer",
+					"minimum": 1
+				},
+				"requireSignedCommits": {
+					"type": "boolean"
+				},
+				"sshKnownHostsFile": {
+					"type": "string"
+				},
+				"caBundleFile": {
+					"type": "string"
+				},
+				"forgeTokenFile": {
+					"type": "string",
+					"description": "Optional per-overlay Forge API token file path overriding credentials.forgeTokenFile."
+				},
+				"gitTokenFile": {
+					"type": "string",
+					"description": "Optional per-overlay HTTPS Git token file path overriding credentials.gitTokenFile."
+				},
+				"authorName": {
+					"type": "string",
+					"minLength": 1
+				},
+				"authorEmail": {
+					"type": "string",
+					"minLength": 1
+				},
+				"argoApp": {
+					"type": "string"
+				},
+				"allowedPaths": {
+					"type": "array",
+					"minItems": 1,
+					"items": {
+						"$ref": "#/$defs/repoRelativeGlob"
+					}
+				},
+				"editProfile": {
+					"$ref": "#/$defs/editProfile"
+				}
+			}
+		},
+		"repoRelativeGlob": {
+			"type": "string",
+			"minLength": 1,
+			"not": {
+				"anyOf": [
+					{ "pattern": "^/" },
+					{ "pattern": "(^|/)\\.\\.(/|$)" }
+				]
+			}
+		},
+		"editProfile": {
+			"type": "object",
+			"required": ["allowedPaths", "allowedGVKs", "allowedFieldPaths"],
+			"additionalProperties": false,
+			"properties": {
+				"allowedPaths": {
+					"type": "array",
+					"minItems": 1,
+					"items": {
+						"$ref": "#/$defs/repoRelativeGlob"
+					}
+				},
+				"allowedGVKs": {
+					"type": "array",
+					"minItems": 1,
+					"items": {
+						"type": "string",
+						"minLength": 1
+					}
+				},
+				"allowedFieldPaths": {
+					"type": "array",
+					"minItems": 1,
+					"items": {
+						"type": "string",
+						"minLength": 1
+					}
+				},
+				"deniedFieldPaths": {
+					"type": "array",
+					"items": {
+						"type": "string",
+						"minLength": 1
+					}
+				},
+				"allowFileCreation": {
+					"type": "boolean"
+				},
+				"allowFileDeletion": {
+					"type": "boolean"
+				},
+				"maxFiles": {
+					"type": "integer",
+					"minimum": 1
+				}
+			}
+		}
+	}
+}

@@ -218,3 +218,154 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: finalizers
+
+  - it: omits helm, destination namespace and ignoreDifferences when not set
+    values:
+      - ../values.yaml
+    documentSelector:
+      path: metadata.name
+      value: operator-dependencies
+    asserts:
+      - notExists:
+          path: spec.source.helm
+      - notExists:
+          path: spec.destination.namespace
+      - notExists:
+          path: spec.ignoreDifferences
+
+  - it: renders spec.source.helm and spec.destination.namespace for a Helm source
+    set:
+      applicationNamespace: openshift-gitops
+      destinationServer: https://kubernetes.default.svc
+      applications:
+        helm-test:
+          enabled: true
+          repoURL: https://github.com/example/repo
+          path: charts/example
+          targetRevision: main
+          destinationNamespace: example-ns
+          helm:
+            releaseName: example
+            valuesObject:
+              replicas: 2
+              image:
+                tag: "1.0"
+    documentSelector:
+      path: metadata.name
+      value: helm-test
+    asserts:
+      - equal:
+          path: spec.source.helm.releaseName
+          value: example
+      - equal:
+          path: spec.source.helm.valuesObject.replicas
+          value: 2
+      - equal:
+          path: spec.source.helm.valuesObject.image.tag
+          value: "1.0"
+      - equal:
+          path: spec.destination.namespace
+          value: example-ns
+      - equal:
+          path: spec.destination.server
+          value: https://kubernetes.default.svc
+      - notExists:
+          path: spec.source.kustomize
+
+  - it: renders spec.ignoreDifferences when set
+    set:
+      applicationNamespace: openshift-gitops
+      destinationServer: https://kubernetes.default.svc
+      applications:
+        ignore-test:
+          enabled: true
+          repoURL: https://github.com/example/repo
+          path: "."
+          targetRevision: main
+          ignoreDifferences:
+            - group: apps
+              kind: Deployment
+              jsonPointers:
+                - /spec/replicas
+    documentSelector:
+      path: metadata.name
+      value: ignore-test
+    asserts:
+      - equal:
+          path: spec.ignoreDifferences[0].kind
+          value: Deployment
+      - equal:
+          path: spec.ignoreDifferences[0].jsonPointers[0]
+          value: /spec/replicas
+
+  - it: accepts applications without syncOptions
+    set:
+      applicationNamespace: openshift-gitops
+      destinationServer: https://kubernetes.default.svc
+      applications:
+        no-syncopts:
+          enabled: true
+          repoURL: https://github.com/example/repo
+          path: "."
+          targetRevision: main
+    documentSelector:
+      path: metadata.name
+      value: no-syncopts
+    asserts:
+      - isKind:
+          of: Application
+      - notExists:
+          path: spec.syncPolicy
+
+  - it: accepts unknown top-level keys injected by consumers
+    set:
+      applicationNamespace: openshift-gitops
+      destinationServer: https://kubernetes.default.svc
+      global:
+        pattern: example
+        namespace: example-gitops
+      clusterGroup:
+        name: standalone
+      applications:
+        extra-keys:
+          enabled: true
+          repoURL: https://github.com/example/repo
+          path: "."
+          targetRevision: main
+    documentSelector:
+      path: metadata.name
+      value: extra-keys
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: openshift-gitops
+
+  - it: fails values schema when destinationNamespace is not a DNS-1123 label
+    set:
+      applicationNamespace: openshift-gitops
+      destinationServer: https://kubernetes.default.svc
+      applications:
+        bad:
+          enabled: true
+          repoURL: https://github.com/example/repo
+          path: "."
+          targetRevision: main
+          destinationNamespace: Bad_Namespace
+    asserts:
+      - failedTemplate:
+          errorPattern: destinationNamespace
+
+  - it: fails values schema when helm is not a map
+    set:
+      applicationNamespace: openshift-gitops
+      destinationServer: https://kubernetes.default.svc
+      applications:
+        bad:
+          enabled: true
+          repoURL: https://github.com/example/repo
+          path: "."
+          targetRevision: main
+          helm: not-a-map
+    asserts:
+      - failedTemplate:
+          errorPattern: helm

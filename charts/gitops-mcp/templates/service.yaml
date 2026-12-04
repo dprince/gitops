@@ -1,0 +1,17 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "gitops-mcp.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gitops-mcp.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "gitops-mcp.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: https
+      port: {{ .Values.port }}
+      targetPort: https
+      protocol: TCP

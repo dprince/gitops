@@ -1,0 +1,36 @@
+---
+# Preset for Bitbucket Cloud REST API v2.0.
+credentials:
+  forgeTokenFile: /etc/gitops-mcp/credentials/forge-token
+  gitUsername: x-token-auth
+
+policy:
+  repositories:
+    prod-controlplane:
+      forge: bitbucket
+      repoURL: https://bitbucket.org/acme-platform/rhoso-gitops.git
+      apiURL: https://api.bitbucket.org/2.0
+      owner: acme-platform
+      name: rhoso-gitops
+      baseBranch: main
+      branchPrefix: ai-proposed/
+      maxOpenProposals: 3
+      requireSignedCommits: true
+      authorName: openstack-gitops-mcp
+      authorEmail: gitops-mcp@acme.example
+      argoApp: rhoso-prod-ctlplane-version
+      allowedPaths:
+        - clusters/prod/controlplane/**
+      editProfile:
+        allowedPaths:
+          - clusters/prod/controlplane/version/*.yaml
+        allowedGVKs:
+          - core.openstack.org/v1beta1/OpenStackVersion
+        allowedFieldPaths:
+          - /spec/targetVersion
+          - /metadata/annotations/*
+        deniedFieldPaths:
+          - /metadata/annotations/argocd.argoproj.io~1sync-options
+        allowFileCreation: false
+        allowFileDeletion: false
+        maxFiles: 2

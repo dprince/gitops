@@ -17,8 +17,11 @@ spec:
     path: {{ include "rhoso-apps.sourcePath" (dict "app" $app) }}
     targetRevision: {{ include "rhoso-apps.targetRevision" (dict "app" $app) }}
 {{ include "rhoso-apps.sourceKustomize" (dict "app" $app) }}
+{{ include "rhoso-apps.sourceHelm" (dict "app" $app) }}
   destination:
     server: {{ include "rhoso-apps.destinationServer" $ }}
+{{ include "rhoso-apps.destinationNamespace" (dict "app" $app) }}
 {{ include "rhoso-apps.syncPolicySpec" (dict "app" $app) }}
+{{ include "rhoso-apps.ignoreDifferences" (dict "app" $app) }}
 {{- end }}
 {{- end }}
