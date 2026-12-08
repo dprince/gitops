@@ -28,12 +28,18 @@ spec:
         - protocol: TCP
           port: {{ .Values.port }}
   egress:
-    # DNS resolution
+    # DNS resolution. NetworkPolicy is evaluated after the Service DNAT, so on
+    # OpenShift the CoreDNS pods (openshift-dns) are reached on their container
+    # port 5353, not the Service port 53. Allow both.
     - ports:
         - protocol: UDP
           port: 53
         - protocol: TCP
           port: 53
+        - protocol: UDP
+          port: 5353
+        - protocol: TCP
+          port: 5353
     {{- if .Values.networkPolicy.egressPorts }}
     # Git/Forge API, Kubernetes API server (TokenReview), and optional SSH transport.
     # Destination is intentionally unrestricted: the forge endpoint is environment-
