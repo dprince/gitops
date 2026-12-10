@@ -8,4 +8,4 @@ metadata:
     {{- include "gitops-mcp.labels" . | nindent 4 }}
 data:
   policy.yaml: |
-    {{- toYaml .Values.policy | nindent 4 }}
+    {{- include "gitops-mcp.policy" . | nindent 4 }}

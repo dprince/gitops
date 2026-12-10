@@ -45,6 +45,8 @@ spec:
 | `port` | HTTPS listening port and ClusterIP Service port. | `8443` |
 | `policy` | Full `policy.yaml` object (`repositories`, `auth`, `limits`) rendered into `openstack-gitops-mcp-policy` ConfigMap and parsed strictly by the server (unknown fields fail closed). | no overlays; `auth`/`limits` defaults |
 | `policy.repositories` | **Required.** GitOps overlay repositories keyed by overlay id (`[A-Za-z0-9_-]+`). Each overlay sets its forge/repo settings, `allowedPaths` (checkout read scope), `editProfile` (Semantic Diff Gate write scope), and optional `argoApp` hint. See [Policy overlays](#policy-overlays). | `{}` (must be set) |
+| `policy.repositoryDefaults` | Keys shallow-merged into every `policy.repositories` entry (entry keys win); not rendered into `policy.yaml`. See [Shared repository defaults](#shared-repository-defaults). | `{}` |
+| `credentials.forgeTokenFile` | Server-wide forge token file (`--forge-token-file`). Leave empty when each repository sets its own `forgeTokenFile`; presets set `/etc/gitops-mcp/credentials/forge-token` where a single token is used. | `""` |
 | `tls.selfSignedCA.enabled` | Bootstrap a namespace-scoped self-signed CA `Issuer` for serving TLS certs. | `true` |
 | `tls.issuerRef` | External cert-manager `Issuer`/`ClusterIssuer` (used when `tls.issuerRef.name` is set or `tls.selfSignedCA.enabled: false`). | `{kind: ClusterIssuer}` |
 | `mtls.enabled` | Enable mutual TLS client certificate verification (`--tls-client-ca`) alongside TokenReview auth. | `false` |
@@ -100,6 +102,8 @@ policy:
       branchPrefix: ai-proposed/
       requireSignedCommits: true
       argoApp: rhoso-prod-ctlplane-version   # optional Argo CD Application hint
+      description: >-                        # optional guidance shown by gitops_list_overlays
+        Prod control plane version. Bump OpenStackVersion here for minor updates.
       allowedPaths:                          # read scope (checkout snapshot)
         - clusters/prod/controlplane/**
       editProfile:                           # write scope (Semantic Diff Gate)
@@ -116,6 +120,45 @@ policy:
         allowFileDeletion: false
         maxFiles: 2
 ```
+
+`gitops_list_overlays` returns each overlay's `description` and `editProfile`,
+so the agent can see what it may change before drafting a patch.
+
+`description` needs a gitops-mcp image that supports it. The server parses
+`policy.yaml` strictly, so older images reject it.
+
+### Shared repository defaults
+
+When several overlays share forge settings, put them in
+`policy.repositoryDefaults`. Its keys are merged into each entry before
+`policy.yaml` is rendered; an entry's own keys win (including `false`), and
+nested maps such as `editProfile` are replaced as a whole. `forge`, `repoURL`,
+`allowedPaths` and `editProfile` must be present after merging, or rendering
+fails.
+
+```yaml
+policy:
+  repositoryDefaults:
+    forge: gitlab
+    apiURL: https://gitlab.example.com/api/v4
+    owner: rhoso
+    baseBranch: main
+    branchPrefix: ai-proposed/
+    requireSignedCommits: true
+    authorName: openstack-gitops-mcp
+    authorEmail: gitops-mcp@example.com
+  repositories:
+    prod-controlplane:
+      repoURL: https://gitlab.example.com/rhoso/gitops-prod.git
+      name: gitops-prod
+      forgeTokenFile: /etc/gitops-mcp/credentials/gitops-prod-token
+      allowedPaths: [...]
+      editProfile: {...}
+```
+
+When `secrets.gitCA.enabled` is `true`, `caBundleFile` defaults to the mounted
+bundle (`/etc/gitops-mcp/ca/<secrets.gitCA.key>`) unless set in the defaults
+or on an entry.
 
 Paths and globs must be repo-relative, must not contain `..`, and must not
 target governance areas (`.git`, `.github`, `.gitlab-ci.yml`, `CODEOWNERS`,

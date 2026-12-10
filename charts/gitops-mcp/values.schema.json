@@ -326,6 +326,10 @@
 						"$ref": "#/$defs/repositoryOverlay"
 					}
 				},
+				"repositoryDefaults": {
+					"$ref": "#/$defs/repositoryOverlay",
+					"description": "Keys shallow-merged into every policy.repositories entry; not rendered into policy.yaml."
+				},
 				"auth": {
 					"type": "object",
 					"required": ["tokenReviewAudience", "allowedServiceAccounts"],
@@ -423,7 +427,7 @@
 		},
 		"repositoryOverlay": {
 			"type": "object",
-			"required": ["forge", "repoURL", "allowedPaths", "editProfile"],
+			"description": "forge, repoURL, allowedPaths and editProfile are required per entry, but may come from policy.repositoryDefaults, so they are enforced at render time.",
 			"additionalProperties": false,
 			"properties": {
 				"forge": {
@@ -496,6 +500,10 @@
 				},
 				"argoApp": {
 					"type": "string"
+				},
+				"description": {
+					"type": "string",
+					"description": "Free-text guidance shown to the agent by gitops_list_overlays (requires gitops-mcp with overlay description support)."
 				},
 				"allowedPaths": {
 					"type": "array",

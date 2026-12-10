@@ -17,7 +17,7 @@ spec:
       labels:
         {{- include "gitops-mcp.labels" . | nindent 8 }}
       annotations:
-        checksum/policy: {{ toYaml .Values.policy | sha256sum }}
+        checksum/policy: {{ include "gitops-mcp.policy" . | sha256sum }}
         {{- if and .Values.secrets.gitCA .Values.secrets.gitCA.enabled .Values.secrets.gitCA.bundle }}
         checksum/git-ca: {{ .Values.secrets.gitCA.bundle | sha256sum }}
         {{- end }}

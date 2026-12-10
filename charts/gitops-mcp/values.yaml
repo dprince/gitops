@@ -111,8 +111,11 @@ networkPolicy:
 
 # Credential CLI flags passed to openstack-gitops-mcp referencing mounted Secret files.
 # Leave any unused path empty so the corresponding CLI flag is omitted.
+# forgeTokenFile is the server-wide token; leave it empty when every
+# policy.repositories entry sets its own forgeTokenFile (e.g.
+# /etc/gitops-mcp/credentials/forge-token for a single shared token).
 credentials:
-  forgeTokenFile: /etc/gitops-mcp/credentials/forge-token
+  forgeTokenFile: ""
   gitTokenFile: ""
   gitUsername: oauth2
   sshKeyFile: ""
@@ -213,6 +216,26 @@ policy:
   #         allowFileDeletion: false
   #         maxFiles: 2
   repositories: {}
+
+  # Keys shallow-merged into every policy.repositories entry before rendering
+  # (an entry's own keys win, so nested maps such as editProfile are replaced,
+  # not merged). Not rendered into policy.yaml. Use it for settings shared by
+  # all overlays, e.g.:
+  #
+  #   repositoryDefaults:
+  #     forge: gitlab
+  #     apiURL: https://gitlab.example.com/api/v4
+  #     owner: rhoso
+  #     baseBranch: main
+  #     branchPrefix: ai-proposed/
+  #     maxOpenProposals: 3
+  #     requireSignedCommits: true
+  #     authorName: openstack-gitops-mcp
+  #     authorEmail: gitops-mcp@example.com
+  #
+  # When secrets.gitCA.enabled is true, caBundleFile defaults to the mounted
+  # bundle (/etc/gitops-mcp/ca/<secrets.gitCA.key>) unless set here or per entry.
+  repositoryDefaults: {}
 
   auth:
     # MUST equal OpenStackAssistant spec.mcpServers[].audience verbatim.

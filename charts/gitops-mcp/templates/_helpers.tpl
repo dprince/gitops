@@ -80,3 +80,33 @@ Secret name helpers.
 {{- define "gitops-mcp.gitCASecretName" -}}
 {{- default (printf "%s-git-ca" (include "gitops-mcp.fullname" .)) .Values.secrets.gitCA.secretName -}}
 {{- end }}
+
+{{/*
+Rendered policy.yaml content. policy.repositoryDefaults is not part of the
+server's strict policy schema: its keys are shallow-merged into every
+policy.repositories entry (entry keys win, including false/empty values) and
+then dropped. When secrets.gitCA is enabled, caBundleFile defaults to the
+mounted CA bundle. Required overlay keys are checked after merging.
+*/}}
+{{- define "gitops-mcp.policy" -}}
+{{- $policy := omit .Values.policy "repositoryDefaults" -}}
+{{- $defaults := deepCopy (.Values.policy.repositoryDefaults | default dict) -}}
+{{- if and .Values.secrets.gitCA .Values.secrets.gitCA.enabled (not (hasKey $defaults "caBundleFile")) -}}
+{{- $_ := set $defaults "caBundleFile" (printf "/etc/gitops-mcp/ca/%s" (.Values.secrets.gitCA.key | default "ca.crt")) -}}
+{{- end -}}
+{{- $repos := dict -}}
+{{- range $id, $repo := .Values.policy.repositories -}}
+{{- $merged := deepCopy $defaults -}}
+{{- range $k, $v := $repo -}}
+{{- $_ := set $merged $k $v -}}
+{{- end -}}
+{{- range $req := list "forge" "repoURL" "allowedPaths" "editProfile" -}}
+{{- if not (hasKey $merged $req) -}}
+{{- fail (printf "policy.repositories.%s.%s is required (set it on the entry or in policy.repositoryDefaults)" $id $req) -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $repos $id $merged -}}
+{{- end -}}
+{{- $_ := set $policy "repositories" $repos -}}
+{{- toYaml $policy -}}
+{{- end }}

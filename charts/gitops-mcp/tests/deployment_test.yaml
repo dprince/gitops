@@ -271,3 +271,108 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: allowedPaths
+
+  - it: omits --forge-token-file by default (per-repository tokens)
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --forge-token-file=/etc/gitops-mcp/credentials/forge-token
+
+  - it: merges policy.repositoryDefaults into every repository and drops the key
+    template: policy-configmap.yaml
+    set:
+      policy:
+        repositoryDefaults:
+          forge: gitlab
+          owner: shared-owner
+          requireSignedCommits: true
+          allowedPaths:
+            - shared/**
+          editProfile:
+            allowedPaths:
+              - shared/*.yaml
+            allowedGVKs:
+              - helm.sh/v1/Values
+            allowedFieldPaths:
+              - /*
+        repositories:
+          second:
+            repoURL: https://gitlab.example.com/rhoso/second.git
+            requireSignedCommits: false
+    asserts:
+      - notMatchRegex:
+          path: data["policy.yaml"]
+          pattern: "repositoryDefaults"
+      - matchRegex:
+          path: data["policy.yaml"]
+          pattern: "  second:\\n(    .*\\n)*    owner: shared-owner\\n"
+      - matchRegex:
+          path: data["policy.yaml"]
+          pattern: "  second:\\n(    .*\\n)*    requireSignedCommits: false\\n"
+      # entry keys win over defaults
+      - matchRegex:
+          path: data["policy.yaml"]
+          pattern: "  prod-controlplane:\\n(    .*\\n)*    owner: rhoso\\n"
+
+  - it: defaults caBundleFile to the mounted git CA when secrets.gitCA is enabled
+    template: policy-configmap.yaml
+    set:
+      secrets:
+        gitCA:
+          enabled: true
+          bundle: "-----BEGIN CERTIFICATE-----"
+    asserts:
+      - matchRegex:
+          path: data["policy.yaml"]
+          pattern: "caBundleFile: /etc/gitops-mcp/ca/ca.crt"
+
+  - it: keeps an explicit caBundleFile over the git CA default
+    template: policy-configmap.yaml
+    set:
+      secrets:
+        gitCA:
+          enabled: true
+          bundle: "-----BEGIN CERTIFICATE-----"
+      policy:
+        repositories:
+          prod-controlplane:
+            caBundleFile: /custom/ca.pem
+    asserts:
+      - matchRegex:
+          path: data["policy.yaml"]
+          pattern: "caBundleFile: /custom/ca.pem"
+      - notMatchRegex:
+          path: data["policy.yaml"]
+          pattern: "/etc/gitops-mcp/ca/ca.crt"
+
+  - it: omits caBundleFile when secrets.gitCA is disabled
+    template: policy-configmap.yaml
+    asserts:
+      - notMatchRegex:
+          path: data["policy.yaml"]
+          pattern: "caBundleFile"
+
+  - it: fails when a repository lacks a required key after merging defaults
+    template: policy-configmap.yaml
+    set:
+      policy:
+        repositories:
+          incomplete:
+            forge: gitlab
+            repoURL: https://gitlab.example.com/rhoso/incomplete.git
+    asserts:
+      - failedTemplate:
+          errorPattern: "policy.repositories.incomplete.allowedPaths is required"
+
+  - it: renders overlay description into policy.yaml
+    template: policy-configmap.yaml
+    set:
+      policy:
+        repositories:
+          prod-controlplane:
+            description: Prod control plane overlay.
+    asserts:
+      - matchRegex:
+          path: data["policy.yaml"]
+          pattern: "description: Prod control plane overlay\\."
